@@ -1,4 +1,6 @@
 pki/
 server_truststore/
 transactions.log
+transactions.log.pre_integrity.bak
+security_alerts.log
 __pycache__/

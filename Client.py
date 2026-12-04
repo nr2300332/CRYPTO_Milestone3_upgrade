@@ -66,11 +66,17 @@ def run(args):
         lb.send_json(sock, {"type": "client_hello", "A": client_pub.hex()})
         key = lb.derive_session_key(lb.dh_shared_bytes(B, a), client_pub, server_pub)
         channel = lb.SecureChannel(sock, key, send_label=b"C2S", recv_label=b"S2C")
-        print("[client] AES-256-GCM session established")
+        print(
+            f"[client] AES-256-GCM session established: epoch={channel.epoch} "
+            f"key-sha256={channel.key_fingerprint}"
+        )
 
         # 3. Signed transactions.
         message = None
         for i in range(args.count):
+            if channel.rotation_due():
+                epoch = lb.initiate_key_rotation(channel)
+                print(f"[client] session key rotated to epoch {epoch}")
             if message is None or not args.replay:
                 payload = {
                     "sender": args.client_id,
@@ -80,11 +86,26 @@ def run(args):
                     "currency": args.currency,
                     "timestamp": int(time.time()),
                     "nonce": secrets.token_hex(16),
+                    "transaction_id": secrets.token_hex(16),
                 }
                 message = lb.sign_transaction(signing_key, payload)
             channel.send(json.dumps(message).encode())
             reply = json.loads(channel.recv().decode())
-            print(f"[client] transaction {i + 1} reply: {reply}")
+            channel.record_transaction()
+            transaction = json.loads(message["payload"])
+            transaction_id = reply.get("transaction_id", transaction.get("transaction_id", "unknown"))
+            amount = reply.get("amount", transaction.get("amount", "unknown"))
+            currency = reply.get("currency", transaction.get("currency", ""))
+            print(
+                f"[client] outcome: transaction_id={transaction_id} amount={amount} "
+                f"{currency} status={reply.get('status', 'unknown')}"
+            )
+            if channel.rotation_due():
+                epoch = lb.initiate_key_rotation(channel)
+                print(
+                    f"[client] session key rotated: epoch={epoch} "
+                    f"key-sha256={channel.key_fingerprint}"
+                )
 
 
 def main():

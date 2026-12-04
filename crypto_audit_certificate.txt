@@ -1,13 +1,15 @@
-Legacy Bank - No Outdated Crypto Evidence
-=========================================
+Legacy Bank - Cryptographic Controls Evidence
+=============================================
 Status: PASS
-Generated (UTC): 2026-12-04T16:36:54.632570+00:00
-Scope: All top-level project Python files except this audit utility are scanned for deprecated algorithm references. Certificate checks use the configured CA, server certificate, and client truststore key.
+Generated (UTC): 2026-12-04T17:00:09.634420+00:00
+Scope: All top-level project Python files except this audit utility are scanned for deprecated algorithm references. Certificate checks use the configured CA, server certificate, and client truststore key. Key rotation limits and client/server integration are also checked.
 
 Checks:
-[PASS] no_legacy_algorithms: No DES, 3DES, MD5, SHA-1, RC4, Blowfish, or IDEA use found in 6 Python source files.
+[PASS] no_legacy_algorithms: No DES, 3DES, MD5, SHA-1, RC4, Blowfish, or IDEA use found in 7 Python source files.
 [PASS] no_ecb_in_application: No ECB mode references found in application code.
 [PASS] modern_application_profile: AES-GCM, HKDF, RSA-PSS, and 2048-bit DH group detected.
+[PASS] key_rotation_policy: Fresh ephemeral DH rekey every 5 transactions or 3600 seconds, whichever comes first; both endpoints are wired to the epoch-bound key update.
+[PASS] transaction_and_key_fingerprint_output: Client/server outcomes include transaction IDs and amounts; both print SHA-256 key fingerprints without exposing session keys.
 [PASS] cryptography_library_version: cryptography 51.0.1; minimum required is 42.0.
 [PASS] ca_root_rsa_key_size: 2048-bit RSA
 [PASS] ca_root_certificate_signature_hash: sha256
@@ -23,12 +25,13 @@ ECB_vs_GCM_Demo.py: DISCLOSED - AES-ECB is used only to demonstrate pattern leak
   Application runtime: False
 
 SHA-256 source fingerprints:
-Client.py: eacbd04ca30e7b9a2b071a333135b3206d84b8d4e696961531d8438edec022e6
-crypto_audit.py: 6517b6d5ee3eda21e95155d1b45572c1bb7acda320b4fb62115f8da6b92d6f19
+Client.py: e50e1c6ecac9182e5cd4264ff9121a9de65182d1d58924be78800b508cf06bd0
+crypto_audit.py: 433929d315d7c88ee4279ce976d2da961d9113bcec1b81a0b00b34e52911c73c
 ECB_vs_GCM_Demo.py: 452b6106cf8dc02783b99480360841a97553c2e5830137fea433498a12d0a100
-LB_Crypto.py: cf91b09764cb726adc91d74a969bc8232bd5fc7ae2f403beb972eaeeb621714f
+LB_Crypto.py: 43e95f1b6040bfcdaec6d8c6cfe7f542d4865af98d35842a58945cdd8670ab86
 make_pki.py: a4a861f0e5b3f2e6e684f12fb480029e8fc479849bfa389f6c29965d3fc2508e
 MITM_Proxy.py: 0fc584589d08a9c73e53431cebf6744dd0583d96f32f661b1e6d85a6589f5e09
-Server.py: 0e4f77201b888fb613ad71da15b6ecd34aca87f38abff3f1765b8b362a499a0c
+Server.py: ff53b1825e3a5759ba12a614674932825d9044dd8ee8d55e7463445573f73dee
+test_crypto_rotation.py: 56761a991951b02590f9c2081551addebeab3fa878f2209f92d03311622abb27
 
 Automated technical evidence only; this report is not an independent audit or a legal NIS2 compliance certification.

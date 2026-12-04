@@ -10,9 +10,11 @@
 """
 
 import datetime
+import hashlib
 import json
 import secrets
 import struct
+import time
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -43,6 +45,8 @@ MAX_FRAME = 1 << 20
 PSS = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH)
 MIN_RSA_KEY_SIZE = 2048
 ALLOWED_CERT_HASHES = {"sha256", "sha384", "sha512"}
+MAX_TRANSACTIONS_PER_KEY = 5
+MAX_KEY_AGE_SECONDS = 3600
 
 
 # ---------- framing ----------
@@ -96,13 +100,13 @@ def dh_shared_bytes(peer_public, private):
     return pow(peer_public, private, P).to_bytes(P_BYTES, "big")
 
 
-def derive_session_key(shared, client_pub, server_pub):
-    """32-byte AES-256 key from the DH secret, bound to both public values."""
+def derive_session_key(shared, client_pub, server_pub, epoch=0):
+    """Derive a 32-byte AES-256 key bound to the DH values and session epoch."""
     return HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=None,
-        info=b"LegacyBank-M3-session|" + client_pub + server_pub,
+        info=b"LegacyBank-M3-session|" + struct.pack(">I", epoch) + client_pub + server_pub,
     ).derive(shared)
 
 
@@ -159,7 +163,7 @@ class SecureChannel:
     """Each message gets a fresh random 96-bit nonce.
 
     The direction label and a per-direction sequence number are passed as associated data,
-    so a modified, dropped, reordered or replayed frame fails the GCM check.
+    along with the key epoch, so frames cannot cross key updates.
     """
 
     def __init__(self, sock, key, send_label, recv_label):
@@ -169,10 +173,33 @@ class SecureChannel:
         self.recv_label = recv_label
         self.send_seq = 0
         self.recv_seq = 0
+        self.epoch = 0
+        self.transactions_since_rekey = 0
+        self.key_started_at = time.monotonic()
+        self.key_fingerprint = hashlib.sha256(key).hexdigest()
+
+    def rotation_due(self):
+        return (
+            self.transactions_since_rekey >= MAX_TRANSACTIONS_PER_KEY
+            or time.monotonic() - self.key_started_at >= MAX_KEY_AGE_SECONDS
+        )
+
+    def record_transaction(self):
+        self.transactions_since_rekey += 1
+
+    def rekey(self, shared, client_pub, server_pub, epoch):
+        if epoch != self.epoch + 1:
+            raise ValueError("key update epoch is out of sequence")
+        key = derive_session_key(shared, client_pub, server_pub, epoch)
+        self.aead = AESGCM(key)
+        self.key_fingerprint = hashlib.sha256(key).hexdigest()
+        self.epoch = epoch
+        self.transactions_since_rekey = 0
+        self.key_started_at = time.monotonic()
 
     def send(self, plaintext):
         nonce = secrets.token_bytes(12)
-        aad = self.send_label + struct.pack(">Q", self.send_seq)
+        aad = self.send_label + struct.pack(">IQ", self.epoch, self.send_seq)
         ciphertext = self.aead.encrypt(nonce, plaintext, aad)
         self.send_seq += 1
         send_frame(self.sock, nonce + ciphertext)
@@ -182,10 +209,58 @@ class SecureChannel:
         if len(frame) < 12 + 16:
             raise ValueError("encrypted frame too short")
         nonce, ciphertext = frame[:12], frame[12:]
-        aad = self.recv_label + struct.pack(">Q", self.recv_seq)
+        aad = self.recv_label + struct.pack(">IQ", self.epoch, self.recv_seq)
         plaintext = self.aead.decrypt(nonce, ciphertext, aad)  # raises InvalidTag if altered
         self.recv_seq += 1
         return plaintext
+
+
+def initiate_key_rotation(channel):
+    epoch = channel.epoch + 1
+    private = dh_generate_private()
+    client_pub = dh_public(private).to_bytes(P_BYTES, "big")
+    channel.send(json.dumps({
+        "type": "key_update",
+        "epoch": epoch,
+        "A": client_pub.hex(),
+    }).encode())
+
+    response = json.loads(channel.recv().decode())
+    if not isinstance(response, dict) or response.get("type") != "key_update_ack":
+        raise ValueError("expected key_update_ack")
+    response_epoch = response.get("epoch")
+    if not isinstance(response_epoch, int) or isinstance(response_epoch, bool) or response_epoch != epoch:
+        raise ValueError("key update epoch does not match")
+    server_pub_hex = response.get("B")
+    if not isinstance(server_pub_hex, str):
+        raise ValueError("server DH value is malformed during key update")
+    server_pub = bytes.fromhex(server_pub_hex)
+    if len(server_pub) != P_BYTES:
+        raise ValueError("server DH value has the wrong length during key update")
+    peer = check_dh_peer(int.from_bytes(server_pub, "big"))
+    channel.rekey(dh_shared_bytes(peer, private), client_pub, server_pub, epoch)
+    return epoch
+
+
+def respond_to_key_rotation(channel, request):
+    epoch = request.get("epoch")
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch != channel.epoch + 1:
+        raise ValueError("key update epoch is out of sequence")
+    client_pub = bytes.fromhex(request["A"])
+    if len(client_pub) != P_BYTES:
+        raise ValueError("client DH value has the wrong length during key update")
+    peer = check_dh_peer(int.from_bytes(client_pub, "big"))
+    private = dh_generate_private()
+    server_pub = dh_public(private).to_bytes(P_BYTES, "big")
+    shared = dh_shared_bytes(peer, private)
+
+    channel.send(json.dumps({
+        "type": "key_update_ack",
+        "epoch": epoch,
+        "B": server_pub.hex(),
+    }).encode())
+    channel.rekey(shared, client_pub, server_pub, epoch)
+    return epoch
 
 
 # ---------- transactions ----------

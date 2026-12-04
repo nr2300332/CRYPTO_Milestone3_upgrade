@@ -75,6 +75,13 @@ def _has_attribute(tree, name):
     )
 
 
+def _has_string(tree, value):
+    return any(
+        isinstance(node, ast.Constant) and node.value == value
+        for node in ast.walk(tree)
+    )
+
+
 def _certificate_checks(cert, label, now):
     checks = []
     public_key = cert.public_key()
@@ -175,6 +182,53 @@ def build_report():
         ),
     ))
 
+    client_tree = trees.get("Client.py")
+    server_tree = trees.get("Server.py")
+    rotation_ok = (
+        lb.MAX_TRANSACTIONS_PER_KEY > 0
+        and lb.MAX_KEY_AGE_SECONDS > 0
+        and hasattr(lb.SecureChannel, "rotation_due")
+        and hasattr(lb.SecureChannel, "rekey")
+        and client_tree is not None
+        and _has_attribute(client_tree, "rotation_due")
+        and _has_attribute(client_tree, "initiate_key_rotation")
+        and _has_attribute(client_tree, "record_transaction")
+        and server_tree is not None
+        and _has_attribute(server_tree, "respond_to_key_rotation")
+        and _has_attribute(server_tree, "record_transaction")
+    )
+    checks.append(_check(
+        rotation_ok,
+        "key_rotation_policy",
+        (
+            f"Fresh ephemeral DH rekey every {lb.MAX_TRANSACTIONS_PER_KEY} transactions "
+            f"or {lb.MAX_KEY_AGE_SECONDS} seconds, whichever comes first; both endpoints "
+            "are wired to the epoch-bound key update."
+            if rotation_ok
+            else "Key rotation policy, time/count limits, or endpoint integration is missing."
+        ),
+    ))
+    outcome_proof_ok = (
+        client_tree is not None
+        and _has_string(client_tree, "transaction_id")
+        and _has_string(client_tree, "amount")
+        and _has_attribute(client_tree, "key_fingerprint")
+        and server_tree is not None
+        and _has_string(server_tree, "transaction_id")
+        and _has_string(server_tree, "amount")
+        and _has_attribute(server_tree, "key_fingerprint")
+    )
+    checks.append(_check(
+        outcome_proof_ok,
+        "transaction_and_key_fingerprint_output",
+        (
+            "Client/server outcomes include transaction IDs and amounts; both print "
+            "SHA-256 key fingerprints without exposing session keys."
+            if outcome_proof_ok
+            else "Transaction outcome fields or key fingerprint output are missing."
+        ),
+    ))
+
     version_parts = tuple(
         int(part) for part in cryptography.__version__.split(".")[:2]
         if part.isdigit()
@@ -220,13 +274,14 @@ def build_report():
     }
     passed = all(check["passed"] for check in checks)
     return {
-        "title": "Legacy Bank - No Outdated Crypto Evidence",
+        "title": "Legacy Bank - Cryptographic Controls Evidence",
         "status": "PASS" if passed else "FAIL",
         "generated_utc": now.isoformat(),
         "scope": (
             "All top-level project Python files except this audit utility are scanned "
             "for deprecated algorithm references. Certificate checks use the configured "
-            "CA, server certificate, and client truststore key."
+            "CA, server certificate, and client truststore key. Key rotation limits and "
+            "client/server integration are also checked."
         ),
         "checks": checks,
         "educational_demo_disclosure": (

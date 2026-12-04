@@ -19,6 +19,7 @@ Milestone 2 (DES-ECB, static key, no sender checks) is upgraded to:
 | `Client.py` | Verifies the server, derives the key, sends signed transactions |
 | `MITM_Proxy.py` | Attack lab: `none`, `swap-dh`, `fake-cert`, `flip-bit` modes |
 | `ECB_vs_GCM_Demo.py` | Shows repeated ciphertext blocks under ECB and GCM |
+| `crypto_audit.py` | Checks for deprecated algorithms and writes cryptographic audit evidence |
 | `requirements.txt` | `cryptography>=42` |
 
 ## Setup
@@ -38,6 +39,27 @@ python Client.py --count 2
 ```
 
 Expected: the client prints "server certificate chain and DH signature verified", then both transactions are accepted. Each accepted transaction is appended to `transactions.log`.
+
+## Task 4.1: No Outdated Crypto Evidence
+
+Run the audit from the repository root:
+
+```
+python crypto_audit.py
+```
+
+The command prints the checks and writes `crypto_audit_certificate.txt`. It scans project
+Python files for DES, 3DES, MD5, SHA-1, RC4, Blowfish, and IDEA references; checks that
+ECB is absent from application code; verifies the configured certificate algorithms,
+key sizes, validity periods, and chain; and records SHA-256 fingerprints of the Python
+files. The client also rejects server or CA certificates with RSA keys below 2048 bits
+or certificate signatures outside SHA-256/SHA-384/SHA-512. A failing check returns a
+non-zero exit status. Use `--output PATH` to write the evidence elsewhere.
+
+`ECB_vs_GCM_Demo.py` intentionally uses AES-ECB for the educational comparison. The
+report discloses this demo-only use and verifies ECB does not appear in the banking
+application code. The report is automated technical evidence, not an independent audit
+or legal NIS2 compliance certification.
 
 ## Attack tests
 

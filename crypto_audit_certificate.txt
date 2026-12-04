@@ -1,0 +1,34 @@
+Legacy Bank - No Outdated Crypto Evidence
+=========================================
+Status: PASS
+Generated (UTC): 2026-12-04T16:36:54.632570+00:00
+Scope: All top-level project Python files except this audit utility are scanned for deprecated algorithm references. Certificate checks use the configured CA, server certificate, and client truststore key.
+
+Checks:
+[PASS] no_legacy_algorithms: No DES, 3DES, MD5, SHA-1, RC4, Blowfish, or IDEA use found in 6 Python source files.
+[PASS] no_ecb_in_application: No ECB mode references found in application code.
+[PASS] modern_application_profile: AES-GCM, HKDF, RSA-PSS, and 2048-bit DH group detected.
+[PASS] cryptography_library_version: cryptography 51.0.1; minimum required is 42.0.
+[PASS] ca_root_rsa_key_size: 2048-bit RSA
+[PASS] ca_root_certificate_signature_hash: sha256
+[PASS] ca_root_certificate_validity: 2026-12-04T14:46:56+00:00 to 2027-12-04T14:51:56+00:00
+[PASS] server_rsa_key_size: 2048-bit RSA
+[PASS] server_certificate_signature_hash: sha256
+[PASS] server_certificate_validity: 2026-12-04T14:46:56+00:00 to 2027-12-04T14:51:56+00:00
+[PASS] server_certificate_chain: Server certificate signature verified against the configured CA root.
+[PASS] client_truststore_key_size: 2048-bit RSA
+
+Educational demo disclosure:
+ECB_vs_GCM_Demo.py: DISCLOSED - AES-ECB is used only to demonstrate pattern leakage.
+  Application runtime: False
+
+SHA-256 source fingerprints:
+Client.py: eacbd04ca30e7b9a2b071a333135b3206d84b8d4e696961531d8438edec022e6
+crypto_audit.py: 6517b6d5ee3eda21e95155d1b45572c1bb7acda320b4fb62115f8da6b92d6f19
+ECB_vs_GCM_Demo.py: 452b6106cf8dc02783b99480360841a97553c2e5830137fea433498a12d0a100
+LB_Crypto.py: cf91b09764cb726adc91d74a969bc8232bd5fc7ae2f403beb972eaeeb621714f
+make_pki.py: a4a861f0e5b3f2e6e684f12fb480029e8fc479849bfa389f6c29965d3fc2508e
+MITM_Proxy.py: 0fc584589d08a9c73e53431cebf6744dd0583d96f32f661b1e6d85a6589f5e09
+Server.py: 0e4f77201b888fb613ad71da15b6ecd34aca87f38abff3f1765b8b362a499a0c
+
+Automated technical evidence only; this report is not an independent audit or a legal NIS2 compliance certification.

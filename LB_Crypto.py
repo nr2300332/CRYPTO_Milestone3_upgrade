@@ -15,7 +15,7 @@ import secrets
 import struct
 
 from cryptography import x509
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -41,6 +41,8 @@ P_BYTES = (P.bit_length() + 7) // 8  # 256 bytes on the wire
 
 MAX_FRAME = 1 << 20
 PSS = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH)
+MIN_RSA_KEY_SIZE = 2048
+ALLOWED_CERT_HASHES = {"sha256", "sha384", "sha512"}
 
 
 # ---------- framing ----------
@@ -124,8 +126,24 @@ def load_certificate(pem):
     return x509.load_pem_x509_certificate(pem)
 
 
+def _check_certificate_crypto(cert, label):
+    public_key = cert.public_key()
+    if not isinstance(public_key, rsa.RSAPublicKey):
+        raise ValueError(f"{label} certificate does not hold an RSA key")
+    if public_key.key_size < MIN_RSA_KEY_SIZE:
+        raise ValueError(f"{label} certificate RSA key is smaller than 2048 bits")
+    try:
+        hash_name = cert.signature_hash_algorithm.name.lower()
+    except (AttributeError, UnsupportedAlgorithm) as exc:
+        raise ValueError(f"{label} certificate uses an unsupported signature hash") from exc
+    if hash_name not in ALLOWED_CERT_HASHES:
+        raise ValueError(f"{label} certificate uses a disallowed signature hash: {hash_name}")
+
+
 def verify_server_certificate(cert, root_cert):
-    """Raise ValueError unless cert is a current RSA certificate issued directly by root_cert."""
+    """Raise ValueError unless cert uses approved crypto and is current and issued by root_cert."""
+    _check_certificate_crypto(root_cert, "CA root")
+    _check_certificate_crypto(cert, "server")
     try:
         cert.verify_directly_issued_by(root_cert)
     except (ValueError, TypeError, InvalidSignature) as exc:
@@ -133,8 +151,6 @@ def verify_server_certificate(cert, root_cert):
     now = datetime.datetime.now(datetime.timezone.utc)
     if not cert.not_valid_before_utc <= now <= cert.not_valid_after_utc:
         raise ValueError("certificate is outside its validity period")
-    if not isinstance(cert.public_key(), rsa.RSAPublicKey):
-        raise ValueError("server certificate does not hold an RSA key")
 
 
 # ---------- AES-256-GCM channel ----------
